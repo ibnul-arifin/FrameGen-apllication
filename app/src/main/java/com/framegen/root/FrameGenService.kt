@@ -1,5 +1,6 @@
 package com.framegen.root
 
+import android.accessibilityservice.AccessibilityService
 import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
@@ -29,6 +30,7 @@ import android.view.SurfaceControl
 import android.view.SurfaceHolder
 import android.view.SurfaceView
 import android.view.WindowManager
+import android.view.accessibility.AccessibilityEvent
 import android.widget.Toast
 import java.io.File
 
@@ -55,6 +57,7 @@ class FrameGenService : Service() {
     private var quality = 1
     private var active = false
     private var autoMode = false
+    private var overlayWm: WindowManager? = null
 
     private val ctl = object : BroadcastReceiver() {
         override fun onReceive(c: Context, i: Intent) {
@@ -143,7 +146,7 @@ class FrameGenService : Service() {
         dmgr = getSystemService(DisplayManager::class.java)
         dmgr?.registerDisplayListener(dl, main)
         running = true
-        if (!autoMode) Thread { Su.unlockTouch(this) }.start()
+        Thread { Su.enableA11y(this); if (!autoMode) Su.unlockTouch(this) }.start()
         val flt = IntentFilter("com.framegen.root.CTL")
         if (Build.VERSION.SDK_INT >= 33) registerReceiver(ctl, flt, Context.RECEIVER_EXPORTED)
         else registerReceiver(ctl, flt)
@@ -196,15 +199,22 @@ class FrameGenService : Service() {
     private fun setupOverlay() {
         if (!running || !active) return
         teardownOverlay()
-        val w = wm ?: return
+        val base = wm ?: return
+        val a11y = FgAccessService.instance
+        val w: WindowManager = if (a11y != null) (a11y.getSystemService(WindowManager::class.java) ?: base) else base
+        overlayWm = w
+        if (a11y == null) {
+            Toast.makeText(this, "Aksesibilitas FrameGen belum aktif - sentuhan bisa terblokir. Buka ulang setelah beberapa detik.", Toast.LENGTH_LONG).show()
+        }
         val sz = realSize()
         curW = sz[0]; curH = sz[1]
         @Suppress("DEPRECATION")
-        val refresh = w.defaultDisplay.refreshRate
+        val refresh = base.defaultDisplay.refreshRate
 
         val lp = WindowManager.LayoutParams(
             curW, curH,
-            WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
+            if (a11y != null) WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY
+                else WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
             WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
                 WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE or
                 WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
@@ -215,7 +225,7 @@ class FrameGenService : Service() {
         lp.gravity = Gravity.TOP or Gravity.START
         lp.layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
 
-        val v = SurfaceView(this)
+        val v = SurfaceView(a11y ?: this)
         v.setZOrderOnTop(true)
         v.holder.addCallback(object : SurfaceHolder.Callback {
             override fun surfaceCreated(holder: SurfaceHolder) { applySkip(v) }
@@ -299,7 +309,7 @@ class FrameGenService : Service() {
         try { vd?.surface = null } catch (_: Throwable) {}
         render?.shutdown()
         render = null
-        sv?.let { try { wm?.removeView(it) } catch (_: Throwable) {} }
+        sv?.let { try { (overlayWm ?: wm)?.removeView(it) } catch (_: Throwable) {} }
         sv = null
     }
 
@@ -330,6 +340,16 @@ object Su {
         ""
     }
 
+    fun enableA11y(ctx: Context) {
+        val me = ctx.packageName + "/com.framegen.root.FgAccessService"
+        val cur = run("settings get secure enabled_accessibility_services")
+        if (!cur.contains("FgAccessService")) {
+            val v = if (cur.isEmpty() || cur == "null") me else cur + ":" + me
+            run("settings put secure enabled_accessibility_services " + v)
+        }
+        run("settings put secure accessibility_enabled 1")
+    }
+
     fun unlockTouch(ctx: Context) {
         val prefs = ctx.getSharedPreferences("cfg", Context.MODE_PRIVATE)
         if (!prefs.contains("orig_btt")) {
@@ -345,5 +365,26 @@ object Su {
         if (o == "null" || o.isEmpty()) run("settings delete global block_untrusted_touches")
         else run("settings put global block_untrusted_touches " + o)
         prefs.edit().remove("orig_btt").apply()
+    }
+}
+
+
+/** Service aksesibilitas kosong: hanya dipakai agar overlay bertipe ACCESSIBILITY_OVERLAY (tepercaya, tidak memblokir sentuhan). */
+class FgAccessService : AccessibilityService() {
+    companion object {
+        @Volatile var instance: FgAccessService? = null
+    }
+
+    override fun onServiceConnected() {
+        instance = this
+    }
+
+    override fun onAccessibilityEvent(event: AccessibilityEvent?) {}
+
+    override fun onInterrupt() {}
+
+    override fun onUnbind(intent: android.content.Intent?): Boolean {
+        instance = null
+        return super.onUnbind(intent)
     }
 }

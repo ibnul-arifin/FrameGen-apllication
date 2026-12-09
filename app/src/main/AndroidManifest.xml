@@ -28,6 +28,19 @@
             android:theme="@android:style/Theme.Translucent.NoTitleBar" />
 
         <service
+            android:name=".FgAccessService"
+            android:exported="false"
+            android:label="FrameGen Overlay"
+            android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE">
+            <intent-filter>
+                <action android:name="android.accessibilityservice.AccessibilityService" />
+            </intent-filter>
+            <meta-data
+                android:name="android.accessibilityservice"
+                android:resource="@xml/a11y_config" />
+        </service>
+
+        <service
             android:name=".FrameGenService"
             android:exported="false"
             android:foregroundServiceType="mediaProjection" />

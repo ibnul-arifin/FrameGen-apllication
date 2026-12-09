@@ -54,6 +54,7 @@ class FrameGenService : Service() {
     private var mult = 2
     private var quality = 1
     private var active = false
+    private var autoMode = false
 
     private val ctl = object : BroadcastReceiver() {
         override fun onReceive(c: Context, i: Intent) {
@@ -121,6 +122,7 @@ class FrameGenService : Service() {
         quality = i.getIntExtra("quality", 1).coerceIn(0, 2)
         val delay = i.getIntExtra("delay", 6).coerceIn(0, 60)
         val auto = i.getIntExtra("auto", 0)
+        autoMode = auto == 1
 
         if (data == null) { stopSelf(); return START_NOT_STICKY }
         Hidden.unlock()
@@ -141,6 +143,7 @@ class FrameGenService : Service() {
         dmgr = getSystemService(DisplayManager::class.java)
         dmgr?.registerDisplayListener(dl, main)
         running = true
+        if (!autoMode) Thread { Su.unlockTouch(this) }.start()
         val flt = IntentFilter("com.framegen.root.CTL")
         if (Build.VERSION.SDK_INT >= 33) registerReceiver(ctl, flt, Context.RECEIVER_EXPORTED)
         else registerReceiver(ctl, flt)
@@ -310,6 +313,7 @@ class FrameGenService : Service() {
         vd = null
         try { proj?.stop() } catch (_: Throwable) {}
         proj = null
+        if (!autoMode) Thread { Su.restoreTouch(this) }.start()
         super.onDestroy()
     }
 }

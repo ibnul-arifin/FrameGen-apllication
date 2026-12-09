@@ -49,7 +49,7 @@ class MainActivity : Activity() {
         val names = arrayOf("100% (terbaik)", "75% (seimbang)", "50% (paling ringan)")
         for (k in opts.indices) {
             val rb = RadioButton(this); rb.text = names[k]; rb.id = 100 + k
-            rb.isChecked = Math.abs(p.getFloat("scale", 1f) - opts[k]) < 0.01f
+            rb.isChecked = Math.abs(p.getFloat("scale", 0.75f) - opts[k]) < 0.01f
             rg.addView(rb)
         }
         rg.setOnCheckedChangeListener { _, id -> p.edit().putFloat("scale", opts[id - 100]).apply() }
@@ -71,7 +71,7 @@ class MainActivity : Activity() {
         val qn = arrayOf("Hemat", "Normal", "Tinggi")
         for (k in qn.indices) {
             val rb = RadioButton(this); rb.text = qn[k]; rb.id = 400 + k
-            rb.isChecked = p.getInt("quality", 1) == k
+            rb.isChecked = p.getInt("quality", 0) == k
             rq.addView(rb)
         }
         rq.setOnCheckedChangeListener { _, id -> p.edit().putInt("quality", id - 400).apply() }

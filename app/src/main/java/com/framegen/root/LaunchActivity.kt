@@ -32,11 +32,11 @@ class LaunchActivity : Activity() {
 
     private fun handle(i: Intent) {
         val p = getSharedPreferences("cfg", MODE_PRIVATE)
-        scale = if (i.hasExtra("scale")) i.getFloatExtra("scale", 1f) else p.getFloat("scale", 1f)
+        scale = if (i.hasExtra("scale")) i.getFloatExtra("scale", 1f) else p.getFloat("scale", 0.75f)
         mode = if (i.hasExtra("mode")) i.getIntExtra("mode", 1) else p.getInt("mode", 1)
         delay = if (i.hasExtra("delay")) i.getIntExtra("delay", 6) else p.getInt("delay", 6)
         mult = if (i.hasExtra("mult")) i.getIntExtra("mult", 2) else p.getInt("mult", 2)
-        quality = if (i.hasExtra("quality")) i.getIntExtra("quality", 1) else p.getInt("quality", 1)
+        quality = if (i.hasExtra("quality")) i.getIntExtra("quality", 1) else p.getInt("quality", 0)
         auto = i.getIntExtra("auto", 0)
         val cmd = i.getStringExtra("cmd") ?: "toggle"
         val running = FrameGenService.running

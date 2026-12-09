@@ -58,6 +58,9 @@ class FrameGenService : Service() {
     private var active = false
     private var autoMode = false
     private var overlayWm: WindowManager? = null
+    private var usingA11y = false
+    private var a11yWait = 0
+    private var setupPending = false
 
     private val ctl = object : BroadcastReceiver() {
         override fun onReceive(c: Context, i: Intent) {
@@ -146,6 +149,12 @@ class FrameGenService : Service() {
         dmgr = getSystemService(DisplayManager::class.java)
         dmgr?.registerDisplayListener(dl, main)
         running = true
+        FgAccessService.onConnected = {
+            main.post { if (running && active && !usingA11y) { a11yWait = 0; setupOverlay() } }
+        }
+        FgAccessService.onDisconnected = {
+            main.post { if (running && active && usingA11y) { usingA11y = false; a11yWait = 0; setupOverlay() } }
+        }
         Thread { Su.enableA11y(this); if (!autoMode) Su.unlockTouch(this) }.start()
         val flt = IntentFilter("com.framegen.root.CTL")
         if (Build.VERSION.SDK_INT >= 33) registerReceiver(ctl, flt, Context.RECEIVER_EXPORTED)
@@ -198,9 +207,22 @@ class FrameGenService : Service() {
 
     private fun setupOverlay() {
         if (!running || !active) return
+        if (FgAccessService.instance == null && a11yWait < 16) {
+            a11yWait++
+            if (a11yWait == 1) {
+                getSystemService(NotificationManager::class.java).notify(1, notif("Menunggu aksesibilitas aktif..."))
+            }
+            if (!setupPending) {
+                setupPending = true
+                main.postDelayed({ setupPending = false; setupOverlay() }, 500)
+            }
+            return
+        }
         teardownOverlay()
         val base = wm ?: return
         val a11y = FgAccessService.instance
+        usingA11y = a11y != null
+        if (a11y != null) a11yWait = 0
         val w: WindowManager = if (a11y != null) (a11y.getSystemService(WindowManager::class.java) ?: base) else base
         overlayWm = w
         if (a11y == null) {
@@ -315,6 +337,8 @@ class FrameGenService : Service() {
 
     override fun onDestroy() {
         running = false
+        FgAccessService.onConnected = null
+        FgAccessService.onDisconnected = null
         main.removeCallbacksAndMessages(null)
         try { dmgr?.unregisterDisplayListener(dl) } catch (_: Throwable) {}
         try { unregisterReceiver(ctl) } catch (_: Throwable) {}
@@ -373,10 +397,13 @@ object Su {
 class FgAccessService : AccessibilityService() {
     companion object {
         @Volatile var instance: FgAccessService? = null
+        @Volatile var onConnected: (() -> Unit)? = null
+        @Volatile var onDisconnected: (() -> Unit)? = null
     }
 
     override fun onServiceConnected() {
         instance = this
+        onConnected?.invoke()
     }
 
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {}
@@ -385,6 +412,7 @@ class FgAccessService : AccessibilityService() {
 
     override fun onUnbind(intent: android.content.Intent?): Boolean {
         instance = null
+        onDisconnected?.invoke()
         return super.onUnbind(intent)
     }
 }

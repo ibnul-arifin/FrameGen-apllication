@@ -54,6 +54,7 @@ class FrameGenService : Service() {
     private var scale = 1f
     private var mode = 1
     private var mult = 2
+    private var lat = 1
     private var quality = 1
     private var active = false
     private var autoMode = false
@@ -125,6 +126,7 @@ class FrameGenService : Service() {
         scale = i.getFloatExtra("scale", 1f).coerceIn(0.4f, 1f)
         mode = i.getIntExtra("mode", 1)
         mult = i.getIntExtra("mult", 2).coerceIn(2, 8)
+        lat = i.getIntExtra("lat", 1)
         quality = i.getIntExtra("quality", 1).coerceIn(0, 2)
         val delay = i.getIntExtra("delay", 6).coerceIn(0, 60)
         val auto = i.getIntExtra("auto", 0)
@@ -289,7 +291,7 @@ class FrameGenService : Service() {
         val capH = ((outH * scale).toInt() / 2) * 2
         val vsyncNs = (1e9f / refresh).toLong()
         val r = Renderer(
-            surface, outW, outH, capW, capH, vsyncNs, mode == 1, mult, quality,
+            surface, outW, outH, capW, capH, vsyncNs, mode == 1, mult, quality, lat == 1,
             { s -> attachCapture(s, capW, capH) },
             { src, out, n, lv -> main.post { onStats(src, out, n, lv, capW, capH, refresh) } }
         )

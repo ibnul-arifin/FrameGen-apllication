@@ -31,6 +31,7 @@ class Renderer(
     private val interpolate: Boolean,
     private val maxMult: Int,
     private val quality: Int,
+    private val lowLat: Boolean,
     private val onCaptureSurface: (Surface) -> Unit,
     private val onStats: (Float, Float, Int, Int) -> Unit
 ) : Thread("FG-Render") {
@@ -43,6 +44,7 @@ class Renderer(
     private var esurf: EGLSurface = EGL14.EGL_NO_SURFACE
 
     private var st: SurfaceTexture? = null
+    private var cbThread: android.os.HandlerThread? = null
     private var capSurface: Surface? = null
     private var oesTex = 0
     private val texs = IntArray(2)
@@ -167,7 +169,10 @@ class Renderer(
 
         val s = SurfaceTexture(oesTex)
         s.setDefaultBufferSize(capW, capH)
-        s.setOnFrameAvailableListener({ sem.release() }, android.os.Handler(android.os.Looper.getMainLooper()))
+        val ht = android.os.HandlerThread("FG-Frame")
+        ht.start()
+        cbThread = ht
+        s.setOnFrameAvailableListener({ sem.release() }, android.os.Handler(ht.looper))
         st = s
         val cs = Surface(s)
         capSurface = cs
@@ -316,7 +321,12 @@ class Renderer(
 
     private fun renderSlot() {
         val k = slot
-        if (k < nEff) drawInterp(k.toFloat() / nEff.toFloat()) else drawBlit(texs[curIdx])
+        if (lowLat) {
+            // latensi rendah: frame asli langsung tampil, sisanya ekstrapolasi maju (t > 1)
+            if (k == 1) drawBlit(texs[curIdx]) else drawInterp(1f + (k - 1).toFloat() / nEff.toFloat())
+        } else {
+            if (k < nEff) drawInterp(k.toFloat() / nEff.toFloat()) else drawBlit(texs[curIdx])
+        }
         try {
             EGLExt.eglPresentationTimeANDROID(dpy, esurf, groupBase + (k - 1) * interval)
         } catch (_: Throwable) {}
@@ -360,6 +370,8 @@ class Renderer(
         GLES20.glUniform1i(u(pMe, "uPrevMv"), 2)
         GLES20.glUniform2i(u(pMe, "uSize"), meW, meH)
         GLES20.glUniform2i(u(pMe, "uMvSize"), mvW, mvH)
+        GLES20.glUniform1i(u(pMe, "uN"), if (quality == 0) 3 else 4)
+        GLES20.glUniform1i(u(pMe, "uStride"), if (quality == 0) 3 else 2)
         parity = !parity
         val base = when (quality) { 0 -> 6; 2 -> 10; else -> 8 }
         val jump = if (lvl >= 1) 0 else if (parity) base * 2 else base
@@ -396,6 +408,7 @@ class Renderer(
     }
 
     private fun release() {
+        try { cbThread?.quitSafely() } catch (_: Throwable) {}
         try { capSurface?.release() } catch (_: Throwable) {}
         try { st?.release() } catch (_: Throwable) {}
         try {
@@ -449,6 +462,8 @@ uniform sampler2D uPrevMv;
 uniform ivec2 uSize;
 uniform ivec2 uMvSize;
 uniform int uJump;
+uniform int uN;
+uniform int uStride;
 out vec4 o;
 float P[16];
 float bestS;
@@ -459,12 +474,12 @@ float lumC(ivec2 p) {
 }
 float sad(ivec2 c, ivec2 d) {
     float s = 0.0;
-    for (int j = 0; j < 4; j++) {
-        for (int i = 0; i < 4; i++) {
-            s += abs(P[j * 4 + i] - lumC(c + ivec2(i * 2 - 3, j * 2 - 3) + d));
+    for (int j = 0; j < uN; j++) {
+        for (int i = 0; i < uN; i++) {
+            s += abs(P[j * uN + i] - lumC(c + ivec2(i * uStride - 3, j * uStride - 3) + d));
         }
     }
-    return s * 0.0625;
+    return s / float(uN * uN);
 }
 void tryD(ivec2 c, ivec2 d) {
     d = clamp(d, ivec2(-23), ivec2(23));
@@ -479,10 +494,10 @@ ivec2 fetchMv(ivec2 b) {
 void main() {
     ivec2 b = ivec2(gl_FragCoord.xy);
     ivec2 c = b * 8 + ivec2(4);
-    for (int j = 0; j < 4; j++) {
-        for (int i = 0; i < 4; i++) {
-            ivec2 q = clamp(c + ivec2(i * 2 - 3, j * 2 - 3), ivec2(0), uSize - ivec2(1));
-            P[j * 4 + i] = dot(texelFetch(uPrev, q, 0).rgb, vec3(0.299, 0.587, 0.114));
+    for (int j = 0; j < uN; j++) {
+        for (int i = 0; i < uN; i++) {
+            ivec2 q = clamp(c + ivec2(i * uStride - 3, j * uStride - 3), ivec2(0), uSize - ivec2(1));
+            P[j * uN + i] = dot(texelFetch(uPrev, q, 0).rgb, vec3(0.299, 0.587, 0.114));
         }
     }
     float zero = sad(c, ivec2(0));
@@ -534,12 +549,13 @@ void main() {
     vec2 d = (m.xy - 0.5) * 48.0 * uInv * (1.0 - uNoMv);
     vec3 a = texture(uPrev, uv - d * uT).rgb;
     vec3 b = texture(uCur, uv + d * (1.0 - uT)).rgb;
-    vec3 mc = mix(a, b, uT);
+    float wt = clamp(uT, 0.0, 1.0);
+    vec3 mc = mix(a, b, wt);
     vec3 p0 = texture(uPrev, uv).rgb;
     vec3 c0 = texture(uCur, uv).rgb;
     float err = mix(max(length(a - b), m.b), length(a - b), uNoMv);
     float w = smoothstep(0.12, 0.35, err);
-    vec3 fb = mix(p0, c0, uT);
+    vec3 fb = mix(p0, c0, wt);
     o = vec4(mix(mc, fb, w), 1.0);
 }
 """

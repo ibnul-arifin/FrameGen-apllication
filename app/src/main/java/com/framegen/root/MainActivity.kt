@@ -77,6 +77,15 @@ class MainActivity : Activity() {
         rq.setOnCheckedChangeListener { _, id -> p.edit().putInt("quality", id - 400).apply() }
         root.addView(rq)
 
+        root.addView(tv("Gaya frame:"))
+        val rl = RadioGroup(this)
+        val l1 = RadioButton(this); l1.text = "Latensi rendah (disarankan, sentuhan lebih responsif)"; l1.id = 501
+        val l0 = RadioButton(this); l0.text = "Halus (interpolasi, latensi lebih tinggi)"; l0.id = 500
+        rl.addView(l1); rl.addView(l0)
+        (if (p.getInt("lat", 1) == 1) l1 else l0).isChecked = true
+        rl.setOnCheckedChangeListener { _, id -> p.edit().putInt("lat", id - 500).apply() }
+        root.addView(rl)
+
         root.addView(tv("Mode:"))
         val rm = RadioGroup(this)
         val m1 = RadioButton(this); m1.text = "Interpolasi (2x FPS)"; m1.id = 201

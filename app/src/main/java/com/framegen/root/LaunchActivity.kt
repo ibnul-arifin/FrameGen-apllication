@@ -18,6 +18,7 @@ class LaunchActivity : Activity() {
     private var delay = 6
     private var mult = 2
     private var quality = 1
+    private var lat = 1
     private var auto = 0
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -37,6 +38,7 @@ class LaunchActivity : Activity() {
         delay = if (i.hasExtra("delay")) i.getIntExtra("delay", 6) else p.getInt("delay", 6)
         mult = if (i.hasExtra("mult")) i.getIntExtra("mult", 2) else p.getInt("mult", 2)
         quality = if (i.hasExtra("quality")) i.getIntExtra("quality", 1) else p.getInt("quality", 0)
+        lat = if (i.hasExtra("lat")) i.getIntExtra("lat", 1) else p.getInt("lat", 1)
         auto = i.getIntExtra("auto", 0)
         val cmd = i.getStringExtra("cmd") ?: "toggle"
         val running = FrameGenService.running
@@ -69,6 +71,7 @@ class LaunchActivity : Activity() {
                 .putExtra("delay", delay)
                 .putExtra("mult", mult)
                 .putExtra("quality", quality)
+                .putExtra("lat", lat)
                 .putExtra("auto", auto)
             startForegroundService(s)
         } else {
